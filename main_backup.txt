@@ -1,0 +1,69 @@
+#include "pca9685.h"
+#include "new_leggroup.h"
+#include "phase.h"
+#include "phasemap.h"
+#include "command_layer.h"
+
+// === 步态A组(左前+右中+左后) ===
+pca9685 pcaA(0x40);
+leggroup legA(pcaA);
+phase phaseA(legA);
+
+// === 步态B组(右前+左中+右后) ===
+pca9685 pcaB(0x41);
+leggroup legB(pcaB);
+phase phaseB(legB);
+
+// === 结构层：时序命令层 ===
+command_layer cmd(phaseA, phaseB);
+
+void setup()
+{
+  Serial.begin(9600);
+  
+  pcaA.begin();
+  pcaB.begin();
+  
+  // 中位位置：A=90, B=72, C=180, 预留=90
+  uint8_t neutral[CH_NUM] = {90, 90, 90, 72, 72, 72, 180, 180, 180, 90, 90, 90, 90, 90, 90, 90};
+  
+  // 第一步：回到中位
+  Serial.println("=== Step1: Return to Neutral Position ===");
+  pcaA.set_all_ch(neutral);
+  pcaB.set_all_ch(neutral);
+  
+  // 等待舵机稳定到位
+  delay(3000);  // 等待3秒
+  
+  Serial.println("=== Step2: Start Tripod Gait Cycle ===");
+  Serial.println("A组(左前+右中+左后) → PCA9685 @ 0x40");
+  Serial.println("B组(右前+左中+右后) → PCA9685 @ 0x41");
+  Serial.println("Duration: 1000ms per sub-phase");
+  Serial.println("Cycle: Lift -> Translate -> Land -> Drive (repeat)");
+  Serial.println("=============================================");
+  
+  cmd.start();
+}
+
+void loop()
+{
+  cmd.update();
+  
+  static unsigned long last_print_time = 0;
+  if (millis() - last_print_time >= 500) {
+    last_print_time = millis();
+    
+    Serial.print("T="); Serial.print(cmd.current_timing + 1);
+    Serial.print(" Cyc="); Serial.print(cmd.cycle_count);
+    Serial.print(" | A:P"); Serial.print(phaseA.state);
+    Serial.print(" I"); Serial.print(phaseA.current_sonphaseIndex);
+    Serial.print("/"); Serial.print(phaseA.sonPhaseCount);
+    Serial.print(" C"); Serial.print(legA.step_process_counts);
+    Serial.print("/"); Serial.print(legA.step_counts);
+    Serial.print(" | B:P"); Serial.print(phaseB.state);
+    Serial.print(" I"); Serial.print(phaseB.current_sonphaseIndex);
+    Serial.print("/"); Serial.print(phaseB.sonPhaseCount);
+    Serial.print(" C"); Serial.print(legB.step_process_counts);
+    Serial.print("/"); Serial.println(legB.step_counts);
+  }
+}

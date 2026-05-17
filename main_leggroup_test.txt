@@ -1,0 +1,73 @@
+#include "pca9685.h"
+#include "new_leggroup.h"
+
+#define TEST_PHASE_TIME 1000 // 测试相位时长 1000ms
+
+pca9685 pca(0x41);
+leggroup leg(pca);
+
+// 测试用目标角度（16个通道）- 选择47°让每次角度更明显
+// TIME_INTERVAL=400ms, phase_time=1000ms → step_counts=3次
+// 47°不能被(3-1)=2整除，会产生剩余角度: 47 = 23*2 + 1
+uint8_t test_target_angle[CH_NUM] = {
+    47, 47, 47, 47,  // 腿1-2: 47°目标角度
+    47, 47, 47, 47,  // 腿3-4
+    47, 47, 47, 47,  // 腿5-6
+    47, 47, 47, 47   // 预留通道
+};
+
+bool test_started = false;
+
+void setup()
+{
+  pca.begin();
+  // 初始位置设置为0度
+  uint8_t init_angle[CH_NUM] = {0};
+  pca.set_all_ch(init_angle);
+  delay(1000);
+}
+
+void loop()
+{
+  if (!test_started) {
+    // 第一次进入时，设置目标角度并开始处理
+    leg.angle_phase_receive(test_target_angle, TEST_PHASE_TIME);
+    leg.data_processing();
+    test_started = true;
+    Serial.begin(9600);
+    Serial.println("Test started! Moving to target angle...");
+  }
+  
+  // 循环调用发送函数
+  leggroup_send_state send_state = leg.send_data();
+  
+  // 发送状态反馈
+  static unsigned long last_print_time = 0;
+  if (millis() - last_print_time >= 300) {    
+    last_print_time = millis();
+    Serial.print("State: ");
+    Serial.print(leg.state);
+    Serial.print(" | Send: ");
+    Serial.print(send_state);
+    Serial.print(" | Step: ");
+    Serial.print(leg.step_process_counts);
+    Serial.print("/");
+    Serial.println(leg.step_counts);
+  }
+  
+  // 测试完成后可以重置
+  if (send_state == SEND_OK && leg.step_process_counts == 0 && test_started) {
+    // 确保最后一次状态被输出
+    Serial.print("State: ");
+    Serial.print(leg.state);
+    Serial.print(" | Send: ");
+    Serial.print(send_state);
+    Serial.print(" | Step: ");
+    Serial.print(leg.step_process_counts);
+    Serial.print("/");
+    Serial.println(leg.step_counts);
+    
+    Serial.println("Test completed! Press reset to run again.");
+    while(1) { delay(100); } // 暂停
+  }
+}
